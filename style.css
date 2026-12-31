@@ -102,8 +102,10 @@ body {
   bottom: 24px;
   left: 50%;
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 8px 22px;
   align-items: center;
+  justify-content: center;
   width: max-content;
   max-width: calc(100% - 32px);
   padding: 10px 14px;
@@ -173,6 +175,39 @@ button {
 
 button:hover {
   background: #8bd5ff;
+}
+
+button:focus-visible {
+  outline: 2px solid #eaf5ff;
+  outline-offset: 3px;
+}
+
+#damage-flash {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(255, 52, 92, 0.55));
+  opacity: 0;
+  pointer-events: none;
+}
+
+#damage-flash.active {
+  animation: damage-flash 0.45s ease-out;
+}
+
+@keyframes damage-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #damage-flash.active {
+    animation-duration: 0.01s;
+  }
 }
 
 @media (max-width: 600px) {
