@@ -1,5 +1,15 @@
 // PythonのゲームルールをブラウザのPyodideで動かし、JavaScriptから呼べる形にする担当。
-const GAME_SOURCE_URL = new URL("../python/game.py", import.meta.url);
+// python/ フォルダの .py ファイルを全部、Pyodide の中に置いてから import する。
+// 新しい .py ファイルを増やしたら、この一覧にも書き足すこと。
+const PYTHON_FILES = [
+  "settings.py",
+  "entities.py",
+  "weapons.py",
+  "ships.py",
+  "stages.py",
+  "enemies.py",
+  "game.py",
+];
 
 export async function loadGame() {
   // pyodide.js は index.html で読み込み済み。失敗していたらここで分かりやすく伝える
@@ -8,17 +18,19 @@ export async function loadGame() {
   }
   const pyodide = await loadPyodide();
 
-  const response = await fetch(GAME_SOURCE_URL);
-  if (!response.ok) {
-    throw new Error(`game.pyを読み込めませんでした (${response.status})`);
+  for (const name of PYTHON_FILES) {
+    const response = await fetch(new URL(`../python/${name}`, import.meta.url));
+    if (!response.ok) {
+      throw new Error(`${name}を読み込めませんでした (${response.status})`);
+    }
+    pyodide.FS.writeFile(name, await response.text());
   }
-  // game.pyをPyodide内のファイルとして置き、Pythonの普通のモジュールとして import する
-  pyodide.FS.writeFile("game.py", await response.text());
   const game = pyodide.pyimport("game");
 
   return {
     config: JSON.parse(game.get_config()),
-    restart: () => JSON.parse(game.restart()),
+    start: (shipId) => JSON.parse(game.start(shipId)),
+    nextStage: () => JSON.parse(game.next_stage()),
     // 1フレーム分ゲームを進めて、最新の状態を返す
     update: (deltaTime, controls) => JSON.parse(game.step(deltaTime, JSON.stringify(controls))),
   };

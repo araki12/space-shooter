@@ -13,23 +13,45 @@ cd space-shooter
 python -m http.server 8000
 ```
 
-ブラウザで <http://localhost:8000> を開き、「ゲーム開始」（または `Enter`）を押します。
+ブラウザで <http://localhost:8000> を開き、機体を選んで `Enter` を押すと出撃します。
 終了は、ターミナルで `Ctrl+C` です。
 
 > HTMLファイルを直接ダブルクリックして開くと動きません。必ず上のサーバー経由で開いてください。
 
 ## 遊び方
 
-敵を撃ち落としてスコアを稼ぎましょう。敵にぶつかると耐久力（♥）が減り、0になるとゲームオーバーです。避けきった敵はダメージになりません。スコアが上がるほど敵が増えます。
+全3ステージ。敵を倒しながら進み、各ステージの最後に現れるボスを倒すとクリアです。
+敵は弾も撃ってきます。弾や敵に当たると耐久力（♥）が減り、0になるとゲームオーバーです（ダメージ後は少しの間、無敵）。避けきった敵はダメージになりません。ステージをクリアすると耐久力が1回復します。
 
 | 操作 | キー |
 |---|---|
 | 移動 | `W` `A` `S` `D` / 矢印キー |
 | 攻撃 | `Space` |
-| 開始・再開・リトライ | `Enter`（画面のボタンでも可） |
+| シールド | `Shift` または `X` |
+| 必殺技 | `Z` または `E` |
+| 開始・再開・次へ | `Enter`（画面のボタンでも可） |
+| 機体選択 | `←` `→`（カードのクリックでも可） |
 | 一時停止 | `P` または `Esc`（別のタブに移ると自動で止まります） |
 
-画面上部には、現在のスコア、ベストスコア、耐久力が表示されます。ベストスコアはブラウザに保存されます。キーボード専用で、スマホのタッチ操作には未対応です。
+### シールド
+0.5秒だけバリアを張り、弾を消して敵を弾き飛ばします（弾を消すと必殺技ゲージも溜まります）。クールタイムは3秒で、右上のゲージが満タンになると再び使えます。
+
+### 必殺技
+敵を倒す・ボスにダメージを与える・シールドで弾を防ぐと、必殺技ゲージが溜まります。満タンで `Z` を押すと、画面の敵と弾を一掃し（ボスには大ダメージ）、しばらく無敵になります。
+
+### 機体
+| 機体 | 武器 | 特徴 |
+|---|---|---|
+| ファルコン | 連射ショット | 速くて扱いやすい。耐久 ♥3 |
+| ブラスター | チャージショット | 押しっぱなしで溜めて、離すと発射。満タンは敵を貫通。耐久 ♥4 |
+| ランサー | レーザー | 0.5秒クールの長いビーム。敵の弾も消せる。耐久 ♥3 |
+
+### ステージ
+1. 宇宙の入り口: ボス「ガーディアン」（扇形の弾）
+2. 小惑星帯: 弾を撃つ「シューター」が登場。ボス「ストーカー」（自機狙いの3連射、体力が減ると弾の輪）
+3. 敵の母艦: ボス「オーバーロード」（体力が減るごとに攻撃が3段階で変化）
+
+ベストスコアはブラウザに保存されます。キーボード専用で、スマホのタッチ操作には未対応です。
 
 ## 開発者向け情報
 
@@ -37,16 +59,23 @@ python -m http.server 8000
 
 ```
 index.html        ページの部品と、ライブラリ(Three.js / Pyodide)の読み込み
-style.css         見た目(HUD、メッセージ、ダメージ時の点滅)
-python/
-  game.py         ゲームのルール(移動・弾・敵・当たり判定・スコア)
+style.css         見た目(HUD、ゲージ、機体選択、ボスの体力バー)
+python/           ゲームのルール(画面のことは知らない)
+  settings.py     数字の設定(速さ・クールタイム・ゲージ量など)
+  entities.py     ゲーム内の物(自機・弾・敵・ビーム)のデータ型
+  weapons.py      武器(連射・チャージ・レーザー)
+  ships.py        選べる機体の一覧
+  stages.py       ステージの一覧(長さ・出る敵・ボス・色)
+  enemies.py      敵の種類と動き・攻撃パターン(ボス含む)
+  game.py         ゲーム全体の進行と当たり判定、JavaScriptからの入口
 js/
   main.js         全体の流れ。「状態を進める → 描く」を毎フレーム繰り返す
-  python.js       Pyodideを起動して game.py を読み込む
+  python.js       Pyodideを起動して python/ のファイルを読み込む
   renderer.js     Three.jsのシーン・カメラ。Pythonの状態を3Dに反映する
-  models.js       自機・敵・弾・星のデザイン
+  models.js       自機・敵・弾・ビーム・シールド・星のデザイン
+  effects.js      爆発などの演出
   input.js        キーボード入力
-  ui.js           スコアやメッセージの表示
+  ui.js           HUD・機体選択・メッセージの表示
 tests/
   test_game.py    ゲームルールのテスト
 ```
@@ -57,8 +86,8 @@ tests/
 キー入力 (input.js)
    ↓ controls
 Python: game.step(dt, controls)   ← python.js 経由
-   ↓ state(位置・スコア・耐久力などのJSON)
-Three.jsで描画 (renderer.js) と HUD更新 (ui.js)
+   ↓ state(位置・スコア・耐久力・events などのJSON)
+Three.jsで描画 (renderer.js / effects.js) と HUD更新 (ui.js)
 ```
 
 JavaScriptとPythonの間では、1フレームに1回、JSON文字列でやり取りします。
@@ -72,24 +101,27 @@ python -m unittest discover -s tests -v
 
 ### 読む順番のおすすめ
 
-1. `python/game.py`: 先頭の定数と `Game.update()` で、ゲームのルールを一通り把握します。
-2. `js/main.js`: 毎フレーム何が起きるか（`frame` 関数）を追います。
-3. `js/renderer.js` と `js/models.js`: 3Dの物体がどう作られ、動くかを見ます。
+1. `python/settings.py` と `python/game.py`: 数字の設定と `Game.update()` で、ルールを一通り把握します。
+2. `python/weapons.py` と `python/enemies.py`: 武器や敵の動きが、小さな関数・クラスでできていることを見ます。
+3. `js/main.js`: 毎フレーム何が起きるか（`frame` 関数）を追います。
+4. `js/renderer.js` と `js/models.js`: 3Dの物体がどう作られ、動くかを見ます。
 
 ### 最初に変えてみよう
 
-`python/game.py` の先頭にある数字を変えて、ブラウザを再読み込みしてみてください。
+`python/settings.py` の数字を変えて、ブラウザを再読み込みしてみてください。
 
-- `PLAYER_SPEED` 自機の速さ / `PLAYER_MAX_HEALTH` 耐久力
-- `FIRE_INTERVAL` 連射の速さ / `BULLET_SPEED` 弾の速さ
-- `ENEMY_SPEED` 敵の速さ / `SPAWN_INTERVAL` 敵の出現間隔
-- `FIELD_HALF_WIDTH` 動ける範囲の広さ（カメラも自動で合わせます）
+- `SHIELD_DURATION` / `SHIELD_COOLDOWN` シールドの長さとクールタイム
+- `SPECIAL_DAMAGE_TO_BOSS` 必殺技のボスへのダメージ
+- `INVULNERABLE_TIME` ダメージ後の無敵時間
+- `python/ships.py` の `speed` / `max_health` 機体の性能
+- `python/stages.py` の `duration` ステージの長さ
 
 ### 挑戦してみよう
 
-- 敵の色や形を変える（`js/models.js`）
-- 動きが違う新しい敵を足す（`python/game.py` の `Game`）
-- 一定スコアごとにレベルを上げる
+- 新しい機体を作る: `ships.py` に足し、見た目を `js/models.js` の `SHIP_LOOKS` に足す
+- 新しい敵を作る: `enemies.py` に動きの関数を書いて `ENEMY_TYPES` に足し、見た目を `models.js` の `ENEMY_LOOKS` に足す
+- 新しいステージを作る: `stages.py` の `STAGES` に足す
+- 新しい `.py` ファイルを足したら `js/python.js` の `PYTHON_FILES` にも書き足す
 - 効果音をつける
 - スマホ向けのタッチ操作を作る
 

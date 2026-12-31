@@ -36,15 +36,34 @@
         </div>
       </header>
 
+      <div id="stage-label" hidden></div>
+      <div id="boss-bar" hidden>
+        <span id="boss-name"></span>
+        <div class="bar"><div id="boss-fill"></div></div>
+      </div>
+      <div id="banner" hidden>
+        <strong id="banner-title"></strong>
+        <span id="banner-subtitle"></span>
+      </div>
+
+      <div id="gauges" hidden>
+        <div class="gauge" id="gauge-weapon"><span class="gauge-label" id="weapon-label">WEAPON</span><div class="bar"><div class="fill"></div></div></div>
+        <div class="gauge" id="gauge-shield"><span class="gauge-label">SHIELD <kbd>SHIFT</kbd></span><div class="bar"><div class="fill"></div></div></div>
+        <div class="gauge" id="gauge-special"><span class="gauge-label">SPECIAL <kbd>Z</kbd></span><div class="bar"><div class="fill"></div></div></div>
+      </div>
+
       <div id="message" class="message" role="status">
         <strong id="message-title">Pythonを準備中...</strong>
         <span id="message-detail">初回は少し時間がかかります</span>
+        <div id="ship-list" hidden></div>
         <button id="action" type="button" hidden></button>
       </div>
 
       <footer class="controls">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動</span>
         <span><kbd>SPACE</kbd> 攻撃</span>
+        <span><kbd>SHIFT</kbd> シールド</span>
+        <span><kbd>Z</kbd> 必殺技</span>
         <span><kbd>P</kbd> 一時停止</span>
       </footer>
 

@@ -8,123 +8,188 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 import game  # noqa: E402
+import settings  # noqa: E402
+from stages import STAGES  # noqa: E402
 
 
-def make_game():
+def make_game(ship="falcon"):
     """敵が勝手に出ない、テストしやすい状態のゲームを作る。"""
     g = game.Game()
+    g.start(ship)
     g.spawn_timer = 999.0
+    g.stage_time = settings.STAGE_INTRO_TIME  # バナーを消す
     return g
 
 
-class PlayerTest(unittest.TestCase):
-    def test_moves_right(self):
-        g = make_game()
-        g.update(0.05, {"right": True})
-        self.assertGreater(g.player.x, 0)
+def run(g, seconds, controls=None):
+    for _ in range(round(seconds / 0.05)):
+        g.update(0.05, controls or {})
 
+
+def enemy_bullet_at_player(g):
+    g.fire_bullet(g.player.x, g.player.y, g.player.z, 0, 0, 0)
+
+
+class PlayerTest(unittest.TestCase):
     def test_stays_inside_field(self):
         g = make_game()
-        for _ in range(200):
-            g.update(0.05, {"left": True, "up": True})
-        self.assertEqual(g.player.x, -game.FIELD_HALF_WIDTH)
-        self.assertEqual(g.player.y, game.FIELD_HALF_HEIGHT)
+        run(g, 5, {"left": True, "up": True})
+        self.assertEqual(g.player.x, -settings.FIELD_HALF_WIDTH)
+        self.assertEqual(g.player.y, settings.FIELD_HALF_HEIGHT)
 
-    def test_diagonal_is_not_faster(self):
-        straight, diagonal = make_game(), make_game()
-        straight.update(0.05, {"right": True})
-        diagonal.update(0.05, {"right": True, "up": True})
-        moved = (diagonal.player.x**2 + (diagonal.player.y - game.PLAYER_START_Y) ** 2) ** 0.5
-        self.assertAlmostEqual(moved, straight.player.x)
+    def test_ships_have_different_speed(self):
+        fast, slow = make_game("falcon"), make_game("blaster")
+        run(fast, 0.5, {"right": True})
+        run(slow, 0.5, {"right": True})
+        self.assertGreater(fast.player.x, slow.player.x)
 
 
-class ShootingTest(unittest.TestCase):
-    def test_fire_respects_interval(self):
-        g = make_game()
-        g.update(0.01, {"fire": True})
-        g.update(0.01, {"fire": True})
+class WeaponTest(unittest.TestCase):
+    def test_rapid_fire_shoots_many(self):
+        g = make_game("falcon")
+        run(g, 1.0, {"fire": True})
+        self.assertGreaterEqual(len(g.bullets), 8)
+
+    def test_charge_release_fires_stronger_shot(self):
+        g = make_game("blaster")
+        run(g, 1.3, {"fire": True})
+        self.assertEqual(len(g.bullets), 0)
+        run(g, 0.05)
         self.assertEqual(len(g.bullets), 1)
-        for _ in range(5):  # 1回の更新は0.05秒までなので、複数回に分けて時間を進める
-            g.update(0.05, {"fire": True})
-        self.assertGreaterEqual(len(g.bullets), 2)
+        self.assertTrue(g.bullets[0].pierce)
+        self.assertGreater(g.bullets[0].damage, 4)
 
-    def test_bullet_destroys_enemy_and_scores(self):
+    def test_laser_cooldown(self):
+        g = make_game("lancer")
+        g.update(0.05, {"fire": True})
+        self.assertIsNotNone(g.beam)
+        run(g, 0.3, {"fire": True})
+        self.assertIsNone(g.beam)  # 撃ち終わり、クールダウン中
+        run(g, 0.3, {"fire": True})
+        self.assertIsNotNone(g.beam)
+
+    def test_laser_damages_enemy_once(self):
+        g = make_game("lancer")
+        enemy = g.spawn_enemy("shooter", g.player.x, g.player.y, -5.0)
+        enemy.phase = 1
+        enemy.timer = 99
+        g.update(0.05, {"fire": True})
+        self.assertNotIn(enemy, g.enemies)  # hp3 < damage4
+
+
+class DefenseTest(unittest.TestCase):
+    def test_enemy_bullet_hurts(self):
         g = make_game()
-        g.bullets.append(g._new_body(0, 0, 0))
-        g.enemies.append(g._new_body(0, 0, 0.1))
-        g.update(0.01, {})
+        enemy_bullet_at_player(g)
+        g.update(0.05, {})
+        self.assertEqual(g.health, g.ship.max_health - 1)
+        self.assertGreater(g.invulnerable, 0)
+
+    def test_shield_blocks_and_expires(self):
+        g = make_game()
+        g.update(0.05, {"shield": True})
+        enemy_bullet_at_player(g)
+        g.update(0.05, {"shield": True})
+        self.assertEqual(g.health, g.ship.max_health)
+        run(g, 0.6)
+        self.assertEqual(g.shield_time, 0)
+
+    def test_shield_cooldown(self):
+        g = make_game()
+        g.update(0.05, {"shield": True})
+        run(g, 1.0)
+        g.update(0.05, {"shield": True})  # クールダウン中
+        self.assertEqual(g.shield_time, 0)
+        run(g, 2.5)
+        g.update(0.05, {"shield": True})
+        self.assertGreater(g.shield_time, 0)
+
+    def test_shield_needs_new_press(self):
+        g = make_game()
+        run(g, 4.0, {"shield": True})
+        self.assertEqual(g.shield_time, 0)  # 押しっぱなしでは再発動しない
+
+    def test_game_over(self):
+        g = make_game()
+        for _ in range(g.ship.max_health):
+            g.invulnerable = 0
+            enemy_bullet_at_player(g)
+            g.update(0.05, {})
+        self.assertEqual(g.status, "game_over")
+
+
+class SpecialTest(unittest.TestCase):
+    def test_needs_full_gauge(self):
+        g = make_game()
+        g.special = 50
+        enemy_bullet_at_player(g)
+        g.fire_bullet(5, 0, 0, 0, 0, 0)
+        g.update(0.05, {"special": True})
+        self.assertEqual(g.special, 50)
+
+    def test_special_clears_screen(self):
+        g = make_game()
+        g.special = settings.SPECIAL_MAX
+        g.spawn_enemy("drone", 0, 0, -10)
+        g.fire_bullet(5, 0, 0, 0, 0, 0)
+        g.update(0.05, {"special": True})
         self.assertEqual(g.enemies, [])
-        self.assertEqual(g.bullets, [])
-        self.assertEqual(g.score, game.SCORE_PER_ENEMY)
+        self.assertEqual(g.enemy_bullets, [])
+        self.assertLess(g.special, settings.SPECIAL_MAX)
 
-    def test_bullet_far_away_is_removed(self):
+    def test_kills_charge_gauge(self):
         g = make_game()
-        g.bullets.append(g._new_body(0, 0, game.BULLET_DESPAWN_Z))
-        g.update(0.01, {})
-        self.assertEqual(g.bullets, [])
+        enemy = g.spawn_enemy("drone", 0, 0, -5)
+        g._damage_enemy(enemy, 1)
+        self.assertGreater(g.special, 0)
 
 
-class DamageTest(unittest.TestCase):
-    def test_touching_enemy_costs_health(self):
+class StageTest(unittest.TestCase):
+    def test_boss_flow_and_stage_clear(self):
         g = make_game()
-        g.enemies.append(g._new_body(g.player.x, g.player.y, game.PLAYER_Z))
-        g.update(0.01, {})
-        self.assertEqual(g.health, game.PLAYER_MAX_HEALTH - 1)
-        self.assertEqual(g.enemies, [])
+        g.stage_time = g.stage.duration
+        g.update(0.05, {})
+        self.assertEqual(g.boss_state, "warning")
+        run(g, settings.BOSS_WARNING_TIME + 0.1)
+        self.assertEqual(g.boss_state, "fight")
+        self.assertIsNotNone(g.boss)
+        g._damage_enemy(g.boss, g.boss.hp)
+        self.assertEqual(g.boss_state, "defeated")
+        run(g, settings.STAGE_CLEAR_DELAY + 0.1)
+        self.assertEqual(g.status, "stage_clear")
 
-    def test_dodged_enemy_is_harmless(self):
-        g = make_game()
-        g.enemies.append(g._new_body(game.FIELD_HALF_WIDTH, 0, game.ENEMY_DESPAWN_Z - 0.01))
-        g.update(0.1, {})
-        self.assertEqual(g.enemies, [])
-        self.assertEqual(g.health, game.PLAYER_MAX_HEALTH)
-
-    def test_game_over_and_frozen_afterwards(self):
+    def test_next_stage_and_game_clear(self):
         g = make_game()
         g.health = 1
-        g.enemies.append(g._new_body(g.player.x, g.player.y, game.PLAYER_Z))
-        g.update(0.01, {})
-        self.assertTrue(g.game_over)
-        self.assertEqual(g.health, 0)
+        g.status = "stage_clear"
+        g.next_stage()
+        self.assertEqual(g.stage_index, 1)
+        self.assertEqual(g.health, 2)
+        self.assertEqual(g.status, "playing")
+        g.stage_index = len(STAGES) - 1
+        g.boss_state, g.state_timer = "defeated", 0
+        g.update(0.05, {})
+        self.assertEqual(g.status, "game_clear")
 
-        x = g.player.x
-        g.update(0.05, {"right": True})
-        self.assertEqual(g.player.x, x)
-
-    def test_reset_starts_over(self):
-        g = make_game()
-        g.health, g.score, g.game_over = 0, 50, True
-        g.reset()
-        self.assertFalse(g.game_over)
-        self.assertEqual((g.health, g.score), (game.PLAYER_MAX_HEALTH, 0))
-
-
-class SpawnTest(unittest.TestCase):
-    def test_enemy_spawns_inside_field_at_far_end(self):
-        g = game.Game()
-        while not g.enemies:
-            g.update(0.05, {})
-        self.assertEqual(len(g.enemies), 1)
-        enemy = g.enemies[0]
-        self.assertLessEqual(abs(enemy.x), game.FIELD_HALF_WIDTH)
-        self.assertLessEqual(abs(enemy.y), game.FIELD_HALF_HEIGHT)
-        self.assertAlmostEqual(enemy.z, game.ENEMY_SPAWN_Z, delta=1.0)
+    def test_every_boss_fires_bullets(self):
+        for stage in STAGES:
+            g = make_game()
+            boss = g.spawn_enemy(stage.boss, 0, 0, settings.BOSS_HOVER_Z)
+            run(g, 3.0)
+            self.assertGreater(g.next_id, boss.id + 1, stage.boss)
 
 
-class JavaScriptBridgeTest(unittest.TestCase):
-    def test_step_returns_json_for_the_screen(self):
-        state = json.loads(game.step(0.016, json.dumps({"right": True})))
-        self.assertEqual(
-            set(state),
-            {"status", "score", "health", "player", "bullets", "enemies"},
-        )
-        self.assertEqual(state["status"], "playing")
+class ApiTest(unittest.TestCase):
+    def test_step_returns_json(self):
+        game.start("lancer")
+        state = json.loads(game.step(0.016, json.dumps({"fire": True})))
+        for key in ("status", "player", "enemies", "enemy_bullets", "shield", "special", "stage", "events"):
+            self.assertIn(key, state)
+        self.assertEqual(state["ship"], "lancer")
 
-    def test_restart_and_config(self):
-        self.assertEqual(json.loads(game.restart())["health"], game.PLAYER_MAX_HEALTH)
-        config = json.loads(game.get_config())
-        self.assertEqual(config["max_health"], game.PLAYER_MAX_HEALTH)
-        self.assertEqual(config["field"]["half_width"], game.FIELD_HALF_WIDTH)
+    def test_config_lists_ships(self):
+        ids = [s["id"] for s in json.loads(game.get_config())["ships"]]
+        self.assertEqual(ids, ["falcon", "blaster", "lancer"])
 
 
 if __name__ == "__main__":
